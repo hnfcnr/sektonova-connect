@@ -1,0 +1,234 @@
+# Builds the SektoNovaConnect Android app (D-031 phase 3): pinned RustDesk + client/patches, prepare.py --build android.
+# The app only controls computers (conn-type outgoing). Steps follow upstream rustdesk 1.5.1
+# .github/workflows/flutter-build.yml (generate-bridge and build-rustdesk-android, aarch64 only); action versions are
+# pinned to the same commit SHAs upstream uses.
+#
+# Signing: without the ANDROID_SIGNING_KEY secret the APK keeps the throwaway debug signature of this CI run (fine for
+# a first test, but the next build cannot be installed over it). With the secrets set (client/android/make-signing-key.ps1)
+# the APK is signed with the Sektora key so later builds update the installed app.
+#
+# android-arm64 runs on our own PC inside WSL Ubuntu (D-034, docs/self-hosted-runner.md): GitHub minutes ran out.
+# checks and bridge stay on GitHub-hosted runners (~8 min).
+
+name: Build Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "Region build (client/regions.json, D-025): server and key"
+        type: choice
+        options: [eu, tr]
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.75"
+  CARGO_NDK_VERSION: "3.1.2"
+  ANDROID_FLUTTER_VERSION: "3.24.5"
+  BRIDGE_FLUTTER_VERSION: "3.22.3"
+  CARGO_EXPAND_VERSION: "1.0.95"
+  FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"
+  NDK_VERSION: "r28c"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  # The consent text is not shown on the phone (it only controls); the flag only lets prepare.py run on the draft.
+  PREPARE_FLAGS: --region ${{ inputs.region }} --build android --allow-draft-kvkk
+
+jobs:
+  checks:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Client checks (settings, patches apply to pinned upstream)
+        env:
+          SEKTORA_UPSTREAM_TEST: "1"
+        run: python3 -m unittest client/tests/test_client.py -v
+
+  bridge:
+    needs: checks
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Prepare patched sources
+        run: python3 client/prepare.py rd $PREPARE_FLAGS
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y clang cmake curl gcc git g++ libclang-dev libgtk-3-dev \
+            llvm-dev nasm ninja-build pkg-config wget
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-unknown-linux-gnu
+          components: "rustfmt"
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: bridge-ubuntu-22.04
+          workspaces: rd
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.BRIDGE_FLUTTER_VERSION }}
+          cache: true
+      - name: Install flutter rust bridge
+        working-directory: rd
+        run: |
+          cargo install cargo-expand --version ${{ env.CARGO_EXPAND_VERSION }} --locked
+          cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          pushd flutter && flutter pub get && popd
+      - name: Generate bridge
+        working-directory: rd
+        run: |
+          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bridge-artifact
+          path: |
+            rd/src/bridge_generated.rs
+            rd/src/bridge_generated.io.rs
+            rd/flutter/lib/generated_bridge.dart
+            rd/flutter/lib/generated_bridge.freezed.dart
+
+  android-arm64:
+    needs: bridge
+    runs-on: [self-hosted, Linux, X64]
+    # D-035: one build at a time on our PC (memory); scripts/pc-build.ps1 also pauses Kamil's local AI.
+    concurrency:
+      group: sektonova-build-pc
+      cancel-in-progress: false
+    steps:
+      - name: Self-hosted runner checks (packages and Android SDK are installed once, not by the job)
+        run: |
+          missing=""
+          for p in clang cmake curl gcc-multilib git g++ g++-multilib jq libc6-dev libclang-dev libssl-dev llvm-dev nasm \
+            ninja-build openjdk-17-jdk-headless pkg-config unzip wget zip; do
+            dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing packages (see docs/self-hosted-runner.md):$missing"
+            exit 1
+          fi
+          sdk="$HOME/android-sdk"
+          if [ ! -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ] || [ ! -d "$sdk/licenses" ]; then
+            echo "::error::Android SDK with accepted licenses expected in $sdk (see docs/self-hosted-runner.md)"
+            exit 1
+          fi
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          # caches stay on this machine (GitHub's cache would receive gigabytes every run)
+          mkdir -p "$RUNNER_TOOL_CACHE/vcpkg-binary-cache-android" "$RUNNER_TOOL_CACHE/rd-target-android"
+          echo "VCPKG_BINARY_SOURCES=clear;files,$RUNNER_TOOL_CACHE/vcpkg-binary-cache-android,readwrite" >> "$GITHUB_ENV"
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Prepare patched sources
+        run: python3 client/prepare.py rd $PREPARE_FLAGS
+      - name: Keep the Rust target directory on this machine
+        run: ln -sfn "$RUNNER_TOOL_CACHE/rd-target-android" rd/target
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.ANDROID_FLUTTER_VERSION }}
+          # kept between runs on this machine
+          cache-path: ${{ runner.tool_cache }}/flutter-${{ env.ANDROID_FLUTTER_VERSION }}-android
+      - name: Patch flutter
+        run: |
+          cd $(dirname $(dirname $(which flutter)))
+          diff=${{ github.workspace }}/rd/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
+          # The Flutter SDK stays on this machine, so a later run finds the patch already applied.
+          if git apply --reverse --check "$diff" 2>/dev/null; then
+            echo "Flutter patch already applied"
+          else
+            git apply "$diff"
+          fi
+      - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779 # v1
+        id: setup-ndk
+        with:
+          ndk-version: ${{ env.NDK_VERSION }}
+          add-to-path: true
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: ${{ runner.tool_cache }}/vcpkg-android
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+      - name: Install vcpkg dependencies
+        working-directory: rd
+        shell: bash
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          if ! ./flutter/build_android_deps.sh arm64-v8a; then
+            find "${VCPKG_ROOT}/" -name "*.log" | while read -r f; do echo "$f:"; tail -n 60 "$f"; done
+            exit 1
+          fi
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./rd
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android
+          components: "rustfmt"
+      - name: Build rustdesk lib
+        working-directory: rd
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+          # WSL gets half of the PC's memory; the Windows build ran out of memory with 16 rustc jobs
+          CARGO_BUILD_JOBS: "8"
+          # WSL Ubuntu 26.04's newer glibc headers break bindgen (kcp-sys: __float128) when libclang falls back to
+          # /usr/include; point it at the NDK sysroot instead.
+          BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android: --sysroot=${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+        run: |
+          cargo install cargo-ndk --version ${{ env.CARGO_NDK_VERSION }} --locked
+          ./flutter/ndk_arm64.sh
+      - name: Build APK
+        working-directory: rd
+        shell: bash
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
+          sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
+          # as upstream CI: build with the debug signature; the Sektora key (if set) re-signs below
+          sed -i "s/signingConfigs.release/signingConfigs.debug/g" ./flutter/android/app/build.gradle
+          jni=./flutter/android/app/src/main/jniLibs/arm64-v8a
+          mkdir -p $jni
+          cp ${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so $jni/
+          cp ./target/aarch64-linux-android/release/liblibrustdesk.so $jni/librustdesk.so
+          pushd flutter
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
+          popd
+          mkdir -p ../apk
+          cp flutter/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../apk/SektoNovaConnect-${{ inputs.region }}-android-arm64.apk
+      - name: Sign with the Sektora key
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          ANDROID_ALIAS: ${{ secrets.ANDROID_ALIAS }}
+          ANDROID_KEY_STORE_PASSWORD: ${{ secrets.ANDROID_KEY_STORE_PASSWORD }}
+        shell: bash
+        run: |
+          apk=apk/SektoNovaConnect-${{ inputs.region }}-android-arm64.apk
+          if [ -z "$ANDROID_SIGNING_KEY" ]; then
+            echo "::warning::ANDROID_SIGNING_KEY not set: the APK keeps this run's debug signature (test only)"
+            mv "$apk" "${apk%.apk}-test-signature.apk"
+          else
+            tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+            echo "$ANDROID_SIGNING_KEY" | base64 -d > "$RUNNER_TEMP/sektora.jks"
+            "$tools/apksigner" sign --ks "$RUNNER_TEMP/sektora.jks" --ks-key-alias "$ANDROID_ALIAS" \
+              --ks-pass env:ANDROID_KEY_STORE_PASSWORD --key-pass env:ANDROID_KEY_STORE_PASSWORD "$apk"
+            rm -f "$RUNNER_TEMP/sektora.jks"
+            "$tools/apksigner" verify --print-certs "$apk" | head -n 3
+          fi
+          ls -la apk
+          sha256sum apk/*.apk
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: SektoNovaConnect-${{ inputs.region }}-android-arm64
+          path: apk
+      - name: Remove the Rust target link
+        if: always()
+        run: rm -f rd/target

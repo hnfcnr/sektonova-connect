@@ -1,0 +1,10 @@
+{
+  "comment": "Staff build (SektoNovaConnectPersonel, D-031): merged over sektora-settings.json by client/prepare.py --build staff. SektoNova staff reach their own computers unattended: login with the permanent password (min length compiled in), 2FA required by src/sektora_staff.rs, no consent click and no operator gate. Never give this build to customers.",
+  "app-name": "SektoNovaConnectPersonel",
+  "override-settings": {
+    "approve-mode": "password",
+    "verification-method": "use-permanent-password",
+    "hide-security-settings": "N",
+    "disable-change-permanent-password": "N"
+  }
+}

@@ -1,0 +1,57 @@
+# SektoNova Connect relay/ID server (RustDesk Server OSS, AGPL-3.0).
+# Layout follows https://rustdesk.com/docs/en/self-host/rustdesk-server-oss/docker/
+# Image pinned to tag 1.1.16 and its multi-arch manifest digest (Docker Hub, read 2026-11-09).
+# Host networking: no Docker port publishing, so the host firewall (ufw) controls access.
+# Ports: 21114/tcp session audit log (D-027), 21115/tcp NAT test, 21116/tcp+udp ID/hole punching, 21117/tcp relay.
+# 21118/21119 (web client) stay closed in the firewall: not used, WebSocket headers are not validated.
+# Server keys are generated into ./data on first start and never leave the server.
+
+x-image: &image rustdesk/rustdesk-server:1.1.16@sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00
+
+services:
+  hbbs:
+    container_name: sektoraconnect-hbbs
+    image: *image
+    command: hbbs
+    volumes:
+      - ./data:/root
+    network_mode: host
+    depends_on:
+      - hbbr
+    restart: unless-stopped
+
+  hbbr:
+    container_name: sektoraconnect-hbbr
+    image: *image
+    command: hbbr
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped
+
+  # Session audit log (D-027): stores the session/file reports the customer client posts to
+  # <api-server>/api/audit/{conn,file}. Stdlib Python + SQLite in ./audit-data. Retention comes from the
+  # AUDIT_RETENTION_DAYS variable given to setup.sh install (setup.sh and audit.py refuse to run without it;
+  # empty default here so status/remove work without it).
+  # shortcut: plain HTTP on 21114 until the region has a domain; upgrade trigger: domain for the server
+  # (launch checklist B2) -> TLS reverse proxy in front, client api-server switched to https://.
+  audit:
+    container_name: sektoraconnect-audit
+    # python:3.12-slim (digest-pinned) + cryptography for the operator gate (D-029), see audit/Dockerfile
+    build: ./audit
+    image: sektoraconnect-audit:local
+    # 21114 public: audit records + gate verdicts. 21120 on 127.0.0.1 only: operator page (SSH tunnel).
+    command: ["python", "/app/audit.py", "serve", "--port", "21114", "--operator-port", "21120"]
+    environment:
+      AUDIT_DB: /data/audit.db
+      GATE_KEY: /data/gate.key
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-}
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ./audit/audit.py:/app/audit.py:ro
+      - ./audit/gate.py:/app/gate.py:ro
+      - ./audit-data:/data
+    user: "65534:65534"
+    read_only: true
+    network_mode: host
+    restart: unless-stopped

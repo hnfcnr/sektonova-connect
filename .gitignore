@@ -1,0 +1,23 @@
+# --- ProjeHafizaSablonu ---
+.env
+.env.*
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+CLAUDE.local.md
+.claude/settings.local.json
+!.env.example
+
+# RustDesk server private key (no extension)
+id_ed25519
+
+# Server runtime data (keys, database) lives only on the server
+server/data/
+
+# Upstream checkouts used by tests and builds
+.cache/
+
+# Downloaded build artifacts
+dist/

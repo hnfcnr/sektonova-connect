@@ -1,0 +1,103 @@
+diff --git a/src/config.rs b/src/config.rs
+index 9ee5cac..1ddd306 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -113,8 +113,43 @@ const CHARS: &[char] = &[
+     'm', 'n', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+ ];
+ 
+-pub const RENDEZVOUS_SERVERS: &[&str] = &["rs-ny.rustdesk.com"];
+-pub const RS_PUB_KEY: &str = "OeVuKk5nlHiXp+APNn0Y3pC1Iwpwn44JGqrQCsWqmBw=";
++// Sektora: the region's relay/ID server; client/prepare.py --region fills the tokens.
++pub const RENDEZVOUS_SERVERS: &[&str] = &["@SEKTORA_SERVER@"];
++pub const RS_PUB_KEY: &str = "@SEKTORA_KEY@";
++
++// Sektora (D-031): shortest permanent password accepted; client/prepare.py fills it per build.
++pub const SEKTORA_MIN_PASSWORD_LEN: usize = @SEKTORA_MIN_PASSWORD_LEN@;
++
++// Sektora (D-037): the staff build runs next to the customer build on staff computers. Both would derive the same
++// ID from the MAC address and the ID server keeps only the one that registered last, so the staff build mixes a
++// constant into its ID. client/prepare.py fills the flag per build.
++pub const SEKTORA_STAFF: bool = @SEKTORA_STAFF@;
++const SEKTORA_STAFF_ID_SALT: u32 = 0x0B5E_D7A1;
++
++/// The staff build's ID for a MAC-derived ID: another 29-bit number, the same on every call and in every process.
++pub fn sektora_staff_id(mac_id: u32) -> u32 {
++    (mac_id ^ SEKTORA_STAFF_ID_SALT) & 0x1FFFFFFF
++}
++
++/// Staff builds installed before D-037 stored the MAC-derived ID; returns the ID to store instead, if any.
++pub fn sektora_staff_id_upgrade(stored: &str, mac_id: Option<u32>) -> Option<String> {
++    let mac_id = mac_id?;
++    if stored == mac_id.to_string() {
++        Some(sektora_staff_id(mac_id).to_string())
++    } else {
++        None
++    }
++}
++
++#[cfg(not(any(target_os = "android", target_os = "ios")))]
++fn sektora_mac_id() -> Option<u32> {
++    let ma = mac_address::get_mac_address().ok()??;
++    let mut id = 0u32;
++    for x in &ma.bytes()[2..] {
++        id = (id << 8) | (*x as u32);
++    }
++    Some(id & 0x1FFFFFFF)
++}
+ 
+ pub const RENDEZVOUS_PORT: i32 = 21116;
+ pub const RELAY_PORT: i32 = 21117;
+@@ -1194,17 +1229,10 @@ impl Config {
+ 
+         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+         {
+-            let mut id = 0u32;
+-            if let Ok(Some(ma)) = mac_address::get_mac_address() {
+-                for x in &ma.bytes()[2..] {
+-                    id = (id << 8) | (*x as u32);
+-                }
+-                id &= 0x1FFFFFFF;
+-                log::info!("Generated id {}", id);
+-                Some(id.to_string())
+-            } else {
+-                None
+-            }
++            let id = sektora_mac_id()?;
++            let id = if SEKTORA_STAFF { sektora_staff_id(id) } else { id };
++            log::info!("Generated id {}", id);
++            Some(id.to_string())
+         }
+     }
+ 
+@@ -1338,6 +1366,19 @@ impl Config {
+ 
+     pub fn get_id() -> String {
+         let mut id = CONFIG.read().unwrap().id.clone();
++        #[cfg(not(any(target_os = "android", target_os = "ios")))]
++        {
++            if SEKTORA_STAFF && !id.is_empty() {
++                static CHECKED: std::sync::Once = std::sync::Once::new();
++                let mut upgraded = None;
++                CHECKED.call_once(|| upgraded = sektora_staff_id_upgrade(&id, sektora_mac_id()));
++                if let Some(new_id) = upgraded {
++                    log::info!("Staff build id changed from {} to {} (D-037)", id, new_id);
++                    Config::set_id(&new_id);
++                    id = new_id;
++                }
++            }
++        }
+         if id.is_empty() {
+             if let Some(tmp) = Config::gen_id() {
+                 id = tmp;
+@@ -1438,6 +1479,10 @@ impl Config {
+             }
+         }
+ 
++        if !password.is_empty() && password.chars().count() < SEKTORA_MIN_PASSWORD_LEN {
++            log::error!("Permanent password shorter than {} characters refused", SEKTORA_MIN_PASSWORD_LEN);
++            return false;
++        }
+         let mut config = CONFIG.write().unwrap();
+ 
+         let stored = if password.is_empty() {

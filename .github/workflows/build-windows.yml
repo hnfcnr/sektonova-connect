@@ -1,0 +1,275 @@
+# Builds the SektoNovaConnect Windows x64 client: pinned RustDesk + client/patches.
+# Steps follow upstream rustdesk 1.5.1 .github/workflows/{bridge,flutter-build}.yml
+# (generate_bridge and build-for-windows-flutter x64), trimmed to what SektoNovaConnect needs:
+# no ARM64, no virtual display / printer drivers, no signing yet.
+# The windows-x64 job runs on our own self-hosted runner (D-033, docs/self-hosted-runner.md) because
+# hosted Windows minutes ran out; checks and bridge stay on short GitHub-hosted Linux jobs.
+# Action versions are pinned to the same commit SHAs upstream uses.
+
+name: Build Windows client
+
+on:
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "Region build (client/regions.json, D-025): server, key and consent text"
+        type: choice
+        options: [eu, tr]
+        required: true
+      build:
+        description: "customer = attended support for customers; staff = SektoNovaConnectPersonel, SektoNova staff's own computers, unattended with password + 2FA (D-031). Never give staff builds to customers."
+        type: choice
+        options: [customer, staff]
+        required: true
+      allow-draft-kvkk:
+        description: "Internal test build: allow [DOLDURULACAK] placeholders in the KVKK text"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: "1.75"
+  LLVM_VERSION: "15.0.6"
+  FLUTTER_VERSION: "3.24.5"
+  BRIDGE_FLUTTER_VERSION: "3.22.3"
+  CARGO_EXPAND_VERSION: "1.0.95"
+  FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  # App name = install folder, service, uninstall key and exe name (client/prepare.py BUILDS).
+  APP_NAME: ${{ inputs.build == 'staff' && 'SektoNovaConnectPersonel' || 'SektoNovaConnect' }}
+  # shortcut: test builds show the draft KVKK text; customer builds must run with this false
+  # once docs/kvkk-onay-metni.md is filled in.
+  PREPARE_FLAGS: --region ${{ inputs.region }} --build ${{ inputs.build }} ${{ inputs.allow-draft-kvkk && '--allow-draft-kvkk' || '' }}
+
+jobs:
+  checks:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Client checks (settings, KVKK text, patches apply to pinned upstream)
+        env:
+          SEKTORA_UPSTREAM_TEST: "1"
+        run: python3 -m unittest client/tests/test_client.py -v
+
+  bridge:
+    needs: checks
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Prepare patched sources
+        run: python3 client/prepare.py rd $PREPARE_FLAGS
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y clang cmake curl gcc git g++ libclang-dev libgtk-3-dev \
+            llvm-dev nasm ninja-build pkg-config wget
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-unknown-linux-gnu
+          components: "rustfmt"
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          prefix-key: bridge-ubuntu-22.04
+          workspaces: rd
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.BRIDGE_FLUTTER_VERSION }}
+          cache: true
+      - name: Install flutter rust bridge
+        working-directory: rd
+        run: |
+          cargo install cargo-expand --version ${{ env.CARGO_EXPAND_VERSION }} --locked
+          cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
+          sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' flutter/pubspec.yaml
+          pushd flutter && flutter pub get && popd
+      - name: Generate bridge
+        working-directory: rd
+        run: |
+          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bridge-artifact
+          path: |
+            rd/src/bridge_generated.rs
+            rd/src/bridge_generated.io.rs
+            rd/flutter/lib/generated_bridge.dart
+            rd/flutter/lib/generated_bridge.freezed.dart
+
+  windows-x64:
+    needs: bridge
+    runs-on: [self-hosted, Windows, X64]
+    # D-035: one build at a time on our PC (memory); scripts/pc-build.ps1 also pauses Kamil's local AI.
+    concurrency:
+      group: sektonova-build-pc
+      cancel-in-progress: false
+    env:
+      # The machine's execution policy blocks the runner's .ps1 step files; Process scope only,
+      # the system policy stays unchanged.
+      PSExecutionPolicyPreference: Bypass
+    steps:
+      - name: Self-hosted runner setup (Git bash, python3, persistent caches)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # 'bash' resolves to WSL (System32\bash.exe) before Git bash; every bash step and action here needs Git bash.
+          $git = (Get-Command git.exe).Source
+          $gitBin = Join-Path (Split-Path (Split-Path $git)) 'bin'
+          if (-not (Test-Path "$gitBin\bash.exe")) { throw "Git bash not found next to $git" }
+          # Steps and build.py (os.system) call python3; Windows only ships python.exe.
+          $python = (Get-Command python.exe).Source
+          $shim = Join-Path $env:RUNNER_TEMP 'python3-shim'
+          New-Item -ItemType Directory -Force $shim | Out-Null
+          [IO.File]::WriteAllText("$shim\python3.cmd", "@`"$python`" %*`r`n")
+          [IO.File]::WriteAllText("$shim\python3", "#!/bin/sh`nexec `"$($python -replace '\\','/')`" `"`$@`"`n")
+          # install-llvm-action unpacks with 7z; the 7-Zip installer does not add itself to PATH.
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip'
+          if (-not (Test-Path "$sevenZip\7z.exe")) { throw "7-Zip not installed (winget install 7zip.7zip --scope machine)" }
+          Add-Content $env:GITHUB_PATH $gitBin
+          Add-Content $env:GITHUB_PATH $shim
+          Add-Content $env:GITHUB_PATH $sevenZip
+          # flutter-action needs jq (a winget install is not readable by the service account): pinned download.
+          $jqDir = Join-Path $env:RUNNER_TOOL_CACHE 'jq-1.7.1'
+          $jq = "$jqDir\jq.exe"
+          $jqSha = '7451fbbf37feffb9bf262bd97c54f0da558c63f0748e64152dd87b0a07b6d6ab'
+          if (-not (Test-Path $jq) -or (Get-FileHash $jq -Algorithm SHA256).Hash -ne $jqSha) {
+            New-Item -ItemType Directory -Force $jqDir | Out-Null
+            Invoke-WebRequest -Uri https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-windows-amd64.exe -OutFile $jq
+            if ((Get-FileHash $jq -Algorithm SHA256).Hash -ne $jqSha) { throw "jq checksum mismatch" }
+          }
+          Add-Content $env:GITHUB_PATH $jqDir
+          # vcpkg binaries are kept on this machine instead of the GitHub Actions cache.
+          $vcpkgCache = Join-Path $env:RUNNER_TOOL_CACHE 'vcpkg-binary-cache'
+          New-Item -ItemType Directory -Force $vcpkgCache | Out-Null
+          Add-Content $env:GITHUB_ENV "VCPKG_BINARY_SOURCES=clear;files,$vcpkgCache,readwrite"
+          # A cancelled job can leave the rd\target junction behind; drop the link (never its contents)
+          # before checkout cleans the workspace.
+          $link = Join-Path $env:GITHUB_WORKSPACE 'rd\target'
+          if ((Test-Path $link) -and ((Get-Item $link -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            cmd /c rmdir "$link"
+            if (Test-Path $link) { throw "could not remove the $link junction" }
+          }
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Prepare patched sources
+        shell: bash
+        run: python client/prepare.py rd $PREPARE_FLAGS
+      - name: Keep the Rust target directory on this machine
+        shell: powershell
+        run: |
+          # build.py hard-codes target/release, so rd\target becomes a junction to a persistent folder;
+          # later runs only rebuild what changed instead of the full ~1 h 45 min Rust build.
+          $ErrorActionPreference = 'Stop'
+          $persistent = Join-Path $env:RUNNER_TOOL_CACHE 'rd-target'
+          New-Item -ItemType Directory -Force $persistent | Out-Null
+          New-Item -ItemType Junction -Path rd\target -Target $persistent | Out-Null
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: bridge-artifact
+          path: ./rd
+      - uses: KyleMayes/install-llvm-action@ebc0426251bc40c7cd31162802432c68818ab8f0 # v2.0.9
+        with:
+          version: ${{ env.LLVM_VERSION }}
+          # Default is C:\Program Files\LLVM, which the runner service account may not write.
+          directory: ${{ runner.tool_cache }}/llvm-${{ env.LLVM_VERSION }}
+      - uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225 # v2.12.0
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          architecture: x64
+          # Kept between runs on this machine (the default lives in RUNNER_TEMP, wiped after each job).
+          cache-path: ${{ runner.tool_cache }}/flutter-${{ env.FLUTTER_VERSION }}-x64
+      - name: Replace engine with rustdesk custom flutter engine
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter precache --windows
+          if ($LASTEXITCODE -ne 0) { throw "flutter precache failed" }
+          Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+          Expand-Archive -Force -Path windows-x64-release.zip -DestinationPath windows-x64-release
+          Copy-Item -Force -Recurse windows-x64-release/* "$env:FLUTTER_ROOT/bin/cache/artifacts/engine/windows-x64-release/"
+      - name: Patch flutter
+        shell: bash
+        run: |
+          cp rd/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter)))
+          cd $(dirname $(dirname $(which flutter)))
+          # The Flutter SDK stays on this machine, so a later run finds the patch already applied.
+          if git apply --reverse --check flutter_3.24.4_dropdown_menu_enableFilter.diff 2>/dev/null; then
+            echo "Flutter patch already applied"
+          else
+            git apply flutter_3.24.4_dropdown_menu_enableFilter.diff
+          fi
+          # Flutter 3.24 picks the newest Visual Studio and knows only 2019/2022 CMake generators; this PC also
+          # has Build Tools 2026 (version 18), so limit the search to 2019..2022. Deleting the stamp rebuilds the tool.
+          vs=packages/flutter_tools/lib/src/windows/visual_studio.dart
+          if grep -q "_minimumSupportedVersion\.toString()," "$vs"; then
+            # bytes in, bytes out: the file has CRLF line endings
+            python3 -c "import sys; p = sys.argv[1]; b = open(p, 'rb').read(); old = b'      _minimumSupportedVersion.toString(),'; assert b.count(old) == 1; open(p, 'wb').write(b.replace(old, b\"      '[16.0,18.0)',\"))" "$vs"
+            rm -f bin/cache/flutter_tools.stamp bin/cache/flutter_tools.snapshot
+          fi
+          grep -q "'\[16.0,18.0)'," "$vs" || { echo "Visual Studio version limit not applied"; exit 1; }
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+          components: "rustfmt"
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
+        with:
+          vcpkgDirectory: ${{ runner.tool_cache }}\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+          doNotCache: true
+      - name: Install vcpkg dependencies
+        working-directory: rd
+        shell: bash
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+      - name: Build
+        working-directory: rd
+        shell: bash
+        run: |
+          # Without --skip-portable-pack build.py also packs the folder into one rustdesk-<version>-install.exe;
+          # a name ending in install.exe opens the installer on double-click (src/common.rs is_setup).
+          python3 ./build.py --portable --flutter --hwcodec --vram
+          mv ./flutter/build/windows/x64/runner/Release "../$APP_NAME"
+          installer=$(ls rustdesk-*-install.exe)
+          version=${installer#rustdesk-}
+          version=${version%-install.exe}
+          mkdir ../installer
+          mv "$installer" "../installer/${APP_NAME}-${version}-install.exe"
+          # BuildDate goes into the Senkronom kasa pin (agent/electron/sektoraconnect.json buildDate): the kasa
+          # installer reinstalls SektoNovaConnect when the installed BuildDate (registry) is older.
+          build_date=$(sed -n 's/^pub const BUILD_DATE: &str = "\(.*\)";$/\1/p' src/version.rs)
+          [ -n "$build_date" ] || { echo "BUILD_DATE not found in src/version.rs"; exit 1; }
+          sha256=$(sha256sum "../installer/${APP_NAME}-${version}-install.exe" | cut -d' ' -f1)
+          printf '{"region": "%s", "build": "%s", "version": "%s", "buildDate": "%s", "fileName": "%s", "sha256": "%s"}\n' \
+            "${{ inputs.region }}" "${{ inputs.build }}" "$version" "$build_date" "${APP_NAME}-${version}-install.exe" "$sha256" \
+            > ../installer/build-info.json
+          cat ../installer/build-info.json
+          ls -la ../installer
+      - name: Sektora Rust tests
+        working-directory: rd
+        shell: bash
+        run: |
+          FEATURES=$(python3 ./build.py --portable --flutter --skip-portable-pack --hwcodec --vram --print-features)
+          # -j 6: with all 16 threads rustc ran out of memory on this 32 GB PC (windows crate)
+          cargo test -j 6 --locked --release --lib --features "$FEATURES" sektora_
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ env.APP_NAME }}-${{ inputs.region }}-windows-x64-unsigned
+          path: ${{ env.APP_NAME }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: ${{ env.APP_NAME }}-${{ inputs.region }}-windows-x64-installer-unsigned
+          path: installer
+      - name: Remove the Rust target junction
+        if: always()
+        shell: powershell
+        run: |
+          $link = Join-Path $env:GITHUB_WORKSPACE 'rd\target'
+          if ((Test-Path $link) -and ((Get-Item $link -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            cmd /c rmdir "$link"
+          }

@@ -1,0 +1,8 @@
+# Operator gate (D-029): Ed25519 signing of verdicts. Installed with --require-hashes in the Dockerfile.
+# Wheels for CPython 3.12 on x86_64 glibc >= 2.34 (python:3.12-slim), hashes taken 2026-11-15 from PyPI downloads.
+cryptography==50.0.1 \
+    --hash=sha256:51afcfceb15597cf2635068e4ac9a56b2abde622edde17f37d85fd7b5306497a
+cffi==2.1.1 \
+    --hash=sha256:c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e

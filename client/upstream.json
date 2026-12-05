@@ -1,0 +1,12 @@
+{
+  "_comment": "Pinned upstream sources for the SektoNovaConnect client (read 2026-11-09).",
+  "rustdesk": {
+    "repo": "https://github.com/rustdesk/rustdesk.git",
+    "tag": "1.5.1",
+    "commit": "23e5bb471a040d62f0a6ad52591fb30784265b73"
+  },
+  "hbb_common": {
+    "repo": "https://github.com/rustdesk/hbb_common.git",
+    "commit": "fae47e024dd83cef6aaecde0aa7d11731df11649"
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "comment": "Android app (D-031 phase 3): merged over sektora-settings.json by client/prepare.py --build android. The phone only controls computers (staff PCs with password + 2FA, customer PCs with an operator code); conn-type outgoing hides and disables being controlled.",
+  "conn-type": "outgoing"
+}

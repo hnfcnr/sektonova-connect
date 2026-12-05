@@ -1,0 +1,33 @@
+{
+  "comment": "Region builds (D-025). Server and key are compiled into the client, so each region is its own build: prepare.py --region <name>. A region whose server is null is not set up yet and refuses to build. gate_key = operator gate public key from the region server (bash setup.sh gatekey, D-029).",
+  "eu": {
+    "comment": "T-Pros / foreign customers. Contabo FR.",
+    "server": "169.58.144.34",
+    "key": "nLWRi7X1XLhUBx0+icHLRmgvMUf2Hszq+lOCpAFb0a0=",
+    "gate_key": "F8SI1zNC/I9gjbEV6aMDtNEMPMo6rAuhv8qgNTa63FU=",
+    "consent_doc": "docs/gdpr-consent-en.md",
+    "placeholder": "[TO BE FILLED]",
+    "labels": {
+      "title": "Privacy Notice and Consent",
+      "intro": "SektoNova support staff can see your screen and use your computer during this session. You can disconnect at any time.",
+      "read": "Read the privacy notice",
+      "checkbox": "I have read the notice and consent to this session.",
+      "close": "Close"
+    }
+  },
+  "tr": {
+    "comment": "Senkronom / Turkish customers. Turkish server not rented yet (launch checklist B1/B2).",
+    "server": null,
+    "key": null,
+    "gate_key": null,
+    "consent_doc": "docs/kvkk-onay-metni.md",
+    "placeholder": "[DOLDURULACAK]",
+    "labels": {
+      "title": "Aydınlatma ve Açık Rıza Metni",
+      "intro": "SektoNova destek personeli bu oturumda ekranınızı görebilir ve bilgisayarınızı kullanabilir. Bağlantıyı istediğiniz an kesebilirsiniz.",
+      "read": "Aydınlatma metnini oku",
+      "checkbox": "Metni okudum, bu oturuma açık rızamla izin veriyorum.",
+      "close": "Kapat"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# SektoraConnect relay/ID server (RustDesk Server OSS, AGPL-3.0).
+# Layout follows https://rustdesk.com/docs/en/self-host/rustdesk-server-oss/docker/
+# Image pinned to tag 1.1.16 and its multi-arch manifest digest (Docker Hub, read 2026-11-09).
+# Host networking: no Docker port publishing, so the host firewall (ufw) controls access.
+# Ports: 21115/tcp NAT test, 21116/tcp+udp ID/hole punching, 21117/tcp relay.
+# 21118/21119 (web client) stay closed in the firewall: not used, WebSocket headers are not validated.
+# Server keys are generated into ./data on first start and never leave the server.
+
+x-image: &image rustdesk/rustdesk-server:1.1.16@sha256:8ecdab65deb7c84652a626380e31d11a8f1fbafd97916d57f95c20628f943c00
+
+services:
+  hbbs:
+    container_name: sektoraconnect-hbbs
+    image: *image
+    command: hbbs
+    volumes:
+      - ./data:/root
+    network_mode: host
+    depends_on:
+      - hbbr
+    restart: unless-stopped
+
+  hbbr:
+    container_name: sektoraconnect-hbbr
+    image: *image
+    command: hbbr
+    volumes:
+      - ./data:/root
+    network_mode: host
+    restart: unless-stopped

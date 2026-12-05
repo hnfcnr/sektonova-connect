@@ -1,0 +1,206 @@
+diff --git a/flutter/lib/desktop/pages/server_page.dart b/flutter/lib/desktop/pages/server_page.dart
+index eeb51b6..0e8ce74 100644
+--- a/flutter/lib/desktop/pages/server_page.dart
++++ b/flutter/lib/desktop/pages/server_page.dart
+@@ -1,5 +1,6 @@
+ // original cm window in Sciter version.
+ 
++import 'package:flutter_hbb/desktop/widgets/sektora_kvkk_consent.dart';
+ import 'dart:async';
+ import 'dart:math';
+ 
+@@ -1078,12 +1079,13 @@ class _CmControlPanel extends StatelessWidget {
+                 key: kOptionHideElevateButtonInAcceptWindow) !=
+             'Y';
+     final showAccept = model.approveMode != 'password';
+-    return Column(
++    return SektoraKvkkConsent(builder: (consented) => Column(
+       mainAxisAlignment: MainAxisAlignment.end,
+       children: [
+         Offstage(
+           offstage: !showElevation || !showAccept,
+-          child: buildButton(context, color: Colors.green[700], onClick: () {
++          child: buildButton(context, color: consented ? Colors.green[700] : Colors.grey, onClick: () {
++            if (!consented) return;
+             handleAccept(context);
+             handleElevate(context);
+             windowManager.minimize();
+@@ -1106,8 +1108,9 @@ class _CmControlPanel extends StatelessWidget {
+                   children: [
+                     buildButton(
+                       context,
+-                      color: MyTheme.accent,
++                      color: consented ? MyTheme.accent : Colors.grey,
+                       onClick: () {
++                        if (!consented) return;
+                         handleAccept(context);
+                         windowManager.minimize();
+                       },
+@@ -1130,7 +1133,7 @@ class _CmControlPanel extends StatelessWidget {
+           ],
+         ),
+       ],
+-    ).marginOnly(bottom: buttonBottomMargin);
++    ).marginOnly(bottom: buttonBottomMargin));
+   }
+ 
+   Widget buildButton(BuildContext context,
+diff --git a/res/vcpkg/mfx-dispatch/portfile.cmake b/res/vcpkg/mfx-dispatch/portfile.cmake
+index cb2ad7e..11fdfb8 100644
+--- a/res/vcpkg/mfx-dispatch/portfile.cmake
++++ b/res/vcpkg/mfx-dispatch/portfile.cmake
+@@ -1,10 +1,5 @@
+-vcpkg_download_distfile(
+-    MISSING_CSTDINT_IMPORT_PATCH
+-    URLS https://github.com/lu-zero/mfx_dispatch/commit/d6241243f85a0d947bdfe813006686a930edef24.patch?full_index=1
+-    FILENAME fix-missing-cstdint-import-d6241243f85a0d947bdfe813006686a930edef24.patch
+-    SHA512 5d2ffc4ec2ba0e5859d01d2e072f75436ebc3e62e0f6580b5bb8b9f82fe588e7558a46a1fdfa0297a782c0eeb8f50322258d0dd9e41d927cc9be496727b61e44
+-)
+-
++# SektoraConnect: the patch is shipped locally (client/vcpkg) because GitHub answers 429 to
++# anonymous commit .patch downloads from CI runners (build 2026-11-10).
+ vcpkg_from_github(
+     OUT_SOURCE_PATH SOURCE_PATH
+     REPO lu-zero/mfx_dispatch
+@@ -15,7 +10,7 @@ vcpkg_from_github(
+         fix-unresolved-symbol.patch
+         fix-pkgconf.patch
+         0003-upgrade-cmake-3.14.patch
+-        ${MISSING_CSTDINT_IMPORT_PATCH}
++        fix-missing-cstdint-import.patch
+ )
+ 
+ if(VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_MINGW)
+diff --git a/src/common.rs b/src/common.rs
+index 53831cc..0fc7f52 100644
+--- a/src/common.rs
++++ b/src/common.rs
+@@ -2492,26 +2492,20 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
+     ThrottledInterval::new(i)
+ }
+ 
++/// Sektora: client settings compiled into the binary. Same JSON schema as the payload of
++/// RustDesk's signed custom.txt (app-name, default-settings, override-settings, hard options).
++const SEKTORA_SETTINGS_JSON: &str = include_str!("sektora_settings.json");
++
+ pub fn load_custom_client() {
+-    #[cfg(debug_assertions)]
+-    if let Ok(data) = std::fs::read_to_string("./custom.txt") {
+-        read_custom_client(data.trim());
+-        return;
+-    }
+-    let Some(path) = std::env::current_exe().map_or(None, |x| x.parent().map(|x| x.to_path_buf()))
+-    else {
+-        return;
+-    };
+-    #[cfg(target_os = "macos")]
+-    let path = path.join("../Resources");
+-    let path = path.join("custom.txt");
+-    if path.is_file() {
+-        let Ok(data) = std::fs::read_to_string(&path) else {
+-            log::error!("Failed to read custom client config");
+-            return;
+-        };
+-        read_custom_client(&data.trim());
+-    }
++    // Sektora: custom.txt is never read, so a file dropped next to the executable
++    // cannot point the client at another server.
++    apply_sektora_settings();
++}
++
++pub fn apply_sektora_settings() {
++    let data = serde_json::from_str::<HashMap<String, serde_json::Value>>(SEKTORA_SETTINGS_JSON)
++        .expect("compiled-in Sektora settings must be a valid JSON object");
++    apply_custom_client_data(data);
+ }
+ 
+ fn read_custom_client_advanced_settings(
+@@ -2590,27 +2584,13 @@ pub fn get_dst_align_rgba() -> usize {
+     1
+ }
+ 
+-pub fn read_custom_client(config: &str) {
+-    let Ok(data) = decode64(config) else {
+-        log::error!("Failed to decode custom client config");
+-        return;
+-    };
+-    const KEY: &str = "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=";
+-    let Some(pk) = get_rs_pk(KEY) else {
+-        log::error!("Failed to parse public key of custom client");
+-        return;
+-    };
+-    let Ok(data) = sign::verify(&data, &pk) else {
+-        log::error!("Failed to dec custom client config");
+-        return;
+-    };
+-    let Ok(mut data) =
+-        serde_json::from_slice::<std::collections::HashMap<String, serde_json::Value>>(&data)
+-    else {
+-        log::error!("Failed to parse custom client config");
+-        return;
+-    };
++pub fn read_custom_client(_config: &str) {
++    // Sektora: external custom client configs are ignored; the compiled-in settings always apply.
++    log::warn!("Ignoring external custom client config, using compiled-in Sektora settings");
++    apply_sektora_settings();
++}
+ 
++fn apply_custom_client_data(mut data: HashMap<String, serde_json::Value>) {
+     if let Some(app_name) = data.remove("app-name") {
+         if let Some(app_name) = app_name.as_str() {
+             *config::APP_NAME.write().unwrap() = app_name.to_owned();
+@@ -3620,3 +3600,32 @@ mod tests {
+         assert_eq!(decode_id_pk(&signed, &pk).unwrap(), (id, their_pk));
+     }
+ }
++
++#[cfg(test)]
++mod sektora_settings_tests {
++    use super::*;
++
++    #[test]
++    fn compiled_in_settings_enforce_attended_access_on_sektora_server() {
++        apply_sektora_settings();
++        assert_eq!(get_app_name(), "SektoraConnect");
++        let ov = config::OVERWRITE_SETTINGS.read().unwrap().clone();
++        assert_eq!(ov.get("approve-mode").map(String::as_str), Some("click"));
++        assert_eq!(ov.get("allow-hide-cm").map(String::as_str), Some("N"));
++        assert_eq!(ov.get("custom-rendezvous-server").map(String::as_str), Some("169.58.144.34"));
++        // enable-check-update is a local setting (base::config::keys::KEYS_LOCAL_SETTINGS).
++        let local = config::OVERWRITE_LOCAL_SETTINGS.read().unwrap().clone();
++        assert_eq!(local.get("enable-check-update").map(String::as_str), Some("N"));
++        let hard = config::HARD_SETTINGS.read().unwrap().clone();
++        // D-019: installed on the cash desk PC; consent per session still comes from approve-mode.
++        assert_eq!(hard.get("disable-installation").map(String::as_str), Some("N"));
++        let builtin = config::BUILTIN_SETTINGS.read().unwrap().clone();
++        assert_eq!(builtin.get("hide-server-settings").map(String::as_str), Some("Y"));
++    }
++
++    #[test]
++    fn external_custom_client_config_is_ignored() {
++        read_custom_client("not-a-valid-signed-config");
++        assert_eq!(get_app_name(), "SektoraConnect");
++    }
++}
+diff --git a/src/platform/windows.rs b/src/platform/windows.rs
+index 206a88d..3c45c5a 100644
+--- a/src/platform/windows.rs
++++ b/src/platform/windows.rs
+@@ -1779,6 +1779,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
+ chcp 65001
+ md \"{path}\"
+ {copy_exe}
++{rename_exe}
+ reg add {subkey} /f
+ reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
+ reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
+@@ -1810,6 +1811,9 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
+         sleep = if debug { "timeout 300" } else { "" },
+         dels = if debug { "" } else { &dels },
+         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
++        // SektoraConnect: the binary is built as rustdesk.exe but the app name is SektoraConnect; every later
++        // command runs "{path}\SektoraConnect.exe" (start ... exit code 9059 when missing). Upstream renames only on update.
++        rename_exe = rename_exe_cmd(&src_exe, &path)?,
+         import_config = get_import_config(&exe),
+     );
+     run_cmds(

@@ -19,6 +19,49 @@ index 1c7ae3d..d33a941 100644
    ];
    final maxLength = bind.mainMaxEncryptLen();
    final statusTip = localPasswordSet
+diff --git a/flutter/lib/desktop/pages/desktop_setting_page.dart b/flutter/lib/desktop/pages/desktop_setting_page.dart
+index 730d758..6c18a15 100644
+--- a/flutter/lib/desktop/pages/desktop_setting_page.dart
++++ b/flutter/lib/desktop/pages/desktop_setting_page.dart
+@@ -2595,7 +2595,7 @@ class _AboutState extends State<_About> {
+       final scrollController = ScrollController();
+       return SingleChildScrollView(
+         controller: scrollController,
+-        child: _Card(title: translate('About RustDesk'), children: [
++        child: _Card(title: '${translate('About')} SektoNova Connect', children: [
+           Column(
+             crossAxisAlignment: CrossAxisAlignment.start,
+             children: [
+@@ -2615,20 +2615,18 @@ class _AboutState extends State<_About> {
+               SelectionArea(
+                   child: Text('${translate('ID')}: $myId')
+                       .marginSymmetric(vertical: 4.0)),
++              // SektoNova (D-039, K56): AGPL-3.0 source of this modified RustDesk build.
++              SelectionArea(
++                  child: const Text(
++                          'SektoNova Yazılım & Teknoloji - RustDesk tabanlıdır / based on RustDesk. '
++                          'GNU AGPL-3.0')
++                      .marginSymmetric(vertical: 4.0)),
+               InkWell(
+                   onTap: () {
+-                    launchUrlString('https://rustdesk.com/privacy.html');
+-                  },
+-                  child: Text(
+-                    translate('Privacy Statement'),
+-                    style: linkStyle,
+-                  ).marginSymmetric(vertical: 4.0)),
+-              InkWell(
+-                  onTap: () {
+-                    launchUrlString('https://rustdesk.com');
++                    launchUrlString('https://github.com/hnfcnr/sektonova-connect');
+                   },
+-                  child: Text(
+-                    translate('Website'),
++                  child: const Text(
++                    'https://github.com/hnfcnr/sektonova-connect',
+                     style: linkStyle,
+                   ).marginSymmetric(vertical: 4.0)),
+               Container(
 diff --git a/flutter/lib/desktop/pages/server_page.dart b/flutter/lib/desktop/pages/server_page.dart
 index eeb51b6..0e8ce74 100644
 --- a/flutter/lib/desktop/pages/server_page.dart
@@ -67,7 +110,7 @@ index eeb51b6..0e8ce74 100644
  
    Widget buildButton(BuildContext context,
 diff --git a/res/vcpkg/mfx-dispatch/portfile.cmake b/res/vcpkg/mfx-dispatch/portfile.cmake
-index cb2ad7e..11fdfb8 100644
+index cb2ad7e..1278afc 100644
 --- a/res/vcpkg/mfx-dispatch/portfile.cmake
 +++ b/res/vcpkg/mfx-dispatch/portfile.cmake
 @@ -1,10 +1,5 @@
@@ -92,8 +135,36 @@ index cb2ad7e..11fdfb8 100644
  )
  
  if(VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_MINGW)
+diff --git a/src/auth_2fa.rs b/src/auth_2fa.rs
+index cc1d96d..8d1615e 100644
+--- a/src/auth_2fa.rs
++++ b/src/auth_2fa.rs
+@@ -14,8 +14,8 @@ lazy_static::lazy_static! {
+     static ref CURRENT_2FA: Mutex<Option<(TOTPInfo, TOTP)>> = Mutex::new(None);
+ }
+ 
+-const ISSUER: &str = "RustDesk";
+-const TAG_LOGIN: &str = "Connection";
++// SektoNova (D-039, K56): the authenticator entry carries our product name, not RustDesk.
++const ISSUER: &str = "SektoNova Connect";
+ 
+ #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+ pub struct TOTPInfo {
+@@ -33,7 +33,11 @@ impl TOTPInfo {
+             1,
+             30,
+             self.secret.clone(),
+-            Some(format!("{} {}", ISSUER, TAG_LOGIN)),
++            Some(if crate::sektora_staff::STAFF {
++                format!("{} Personel", ISSUER)
++            } else {
++                ISSUER.to_string()
++            }),
+             self.name.clone(),
+         )?;
+         Ok(totp)
 diff --git a/src/common.rs b/src/common.rs
-index 53831cc..e75c457 100644
+index 53831cc..73fe889 100644
 --- a/src/common.rs
 +++ b/src/common.rs
 @@ -2492,26 +2492,20 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
@@ -238,7 +309,7 @@ index f6e48a1..1c6125e 100644
  #[cfg(not(any(target_os = "android", target_os = "ios")))]
  mod port_forward;
 diff --git a/src/platform/windows.rs b/src/platform/windows.rs
-index 206a88d..66eb89e 100644
+index 206a88d..2990e8b 100644
 --- a/src/platform/windows.rs
 +++ b/src/platform/windows.rs
 @@ -1779,6 +1779,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
@@ -275,7 +346,7 @@ index 206a88d..66eb89e 100644
  
  // We can't directly use `RegKey::set_value` to update the registry value, because it will fail with `ERROR_ACCESS_DENIED`
 diff --git a/src/server/connection.rs b/src/server/connection.rs
-index e9ea313..73d93cf 100644
+index e9ea313..46395cb 100644
 --- a/src/server/connection.rs
 +++ b/src/server/connection.rs
 @@ -1449,6 +1449,51 @@ impl Connection {

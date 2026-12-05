@@ -143,6 +143,19 @@ class RegionTest(unittest.TestCase):
             self.assertTrue(text.startswith("1."), name)
             self.assertEqual(set(r["labels"]), set(prepare.LABEL_KEYS), name)
 
+    def test_notice_is_acknowledged_not_consented(self):
+        # D-039 (KVK Kurulu 2026/347): the notice is only acknowledged ("okudum ve anladım"); the processing does
+        # not rest on consent, and "Accept" is the technical connection permission.
+        regions = json.loads((ROOT / "client" / "regions.json").read_text(encoding="utf-8"))
+        self.assertEqual(regions["tr"]["labels"]["checkbox"], "Aydınlatma metnini okudum ve anladım.")
+        self.assertEqual(regions["eu"]["labels"]["checkbox"], "I have read and understood the privacy notice.")
+        for name in ("tr", "eu"):
+            r = regions[name]
+            shown = " ".join(r["labels"].values()) + prepare.kvkk_text(
+                (ROOT / r["consent_doc"]).read_text(encoding="utf-8"), allow_draft=True, placeholder=r["placeholder"])
+            for word in ("rıza", "Rıza", "I consent", "your consent", "Art. 6(1)(a)"):
+                self.assertNotIn(word, shown, f"{name}: {word}")
+
     def test_eu_consent_draft_blocks_customer_builds(self):
         eu = prepare.load_region("eu")
         doc = (ROOT / eu["consent_doc"]).read_text(encoding="utf-8")
@@ -307,7 +320,7 @@ class UpstreamPatchTest(unittest.TestCase):
         self.assertIn("pub const SEKTORA_STAFF: bool = false;", config)  # customer keeps the MAC-derived ID
         labels = (work / "flutter" / "lib" / "desktop" / "widgets" / "sektora_kvkk_text.dart").read_text(encoding="utf-8")
         self.assertIn("const String kSektoraConsentCheckbox =", labels)
-        self.assertIn("I have read the notice", labels)
+        self.assertIn("I have read and understood the privacy notice.", labels)
         common = (work / "src" / "common.rs").read_text(encoding="utf-8")
         self.assertIn('include_str!("sektora_settings.json")', common)
         page = (work / "flutter" / "lib" / "desktop" / "pages" / "server_page.dart").read_text(encoding="utf-8")
@@ -331,6 +344,14 @@ class UpstreamPatchTest(unittest.TestCase):
         self.assertNotIn("vcpkg_download_distfile", (port / "portfile.cmake").read_text(encoding="utf-8"))
         self.assertTrue((port / "fix-missing-cstdint-import.patch").is_file())
         self.assertTrue((work / "flutter" / "lib" / "desktop" / "widgets" / "sektora_kvkk_text.dart").is_file())
+        # D-039 (K56): About names the product, the licence and the public source; 2FA entry has our name.
+        about = (work / "flutter" / "lib" / "desktop" / "pages" / "desktop_setting_page.dart").read_text(encoding="utf-8")
+        self.assertIn("launchUrlString('https://github.com/hnfcnr/sektonova-connect')", about)
+        self.assertIn("GNU AGPL-3.0", about)
+        self.assertNotIn("translate('About RustDesk')", about)
+        auth = (work / "src" / "auth_2fa.rs").read_text(encoding="utf-8")
+        self.assertIn('const ISSUER: &str = "SektoNova Connect";', auth)
+        self.assertIn('format!("{} Personel", ISSUER)', auth)
 
     def test_staff_build_compiles_in_its_flag_password_length_and_icons(self):
         work = ROOT / ".cache" / "rustdesk"

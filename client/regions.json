@@ -8,10 +8,10 @@
     "consent_doc": "docs/gdpr-consent-en.md",
     "placeholder": "[TO BE FILLED]",
     "labels": {
-      "title": "Privacy Notice and Consent",
-      "intro": "SektoNova support staff can see your screen and use your computer during this session. You can disconnect at any time.",
+      "title": "Privacy Notice",
+      "intro": "If you press Accept, SektoNova support staff can see your screen and use your computer during this session. You can disconnect at any time.",
       "read": "Read the privacy notice",
-      "checkbox": "I have read the notice and consent to this session.",
+      "checkbox": "I have read and understood the privacy notice.",
       "close": "Close"
     }
   },
@@ -23,10 +23,10 @@
     "consent_doc": "docs/kvkk-onay-metni.md",
     "placeholder": "[DOLDURULACAK]",
     "labels": {
-      "title": "Aydınlatma ve Açık Rıza Metni",
-      "intro": "SektoNova destek personeli bu oturumda ekranınızı görebilir ve bilgisayarınızı kullanabilir. Bağlantıyı istediğiniz an kesebilirsiniz.",
+      "title": "Aydınlatma Metni",
+      "intro": "Kabul Et'e basarsanız SektoNova destek personeli bu oturumda ekranınızı görebilir ve bilgisayarınızı kullanabilir. Bağlantıyı istediğiniz an kesebilirsiniz.",
       "read": "Aydınlatma metnini oku",
-      "checkbox": "Metni okudum, bu oturuma açık rızamla izin veriyorum.",
+      "checkbox": "Aydınlatma metnini okudum ve anladım.",
       "close": "Kapat"
     }
   }

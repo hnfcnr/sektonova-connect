@@ -1,10 +1,12 @@
-# SektoNova Connect – Uzaktan Destek Aydınlatma ve Açık Rıza Metni
+# SektoNova Connect – Uzaktan Destek Aydınlatma Metni
 
-> TASLAK – yayınlanmadan önce hukuk danışmanı tarafından incelenmelidir.
+> TASLAK. Kurgu: KVK Kurulu İlke Kararı 2026/347 (aydınlatma rızadan ayrı, "okudum ve anladım"), D-039.
 > `[DOLDURULACAK]` alanları SektoNova tarafından doldurulmalıdır.
 
 Bu metin, müşteri bilgisayarında her uzaktan destek oturumu başlamadan önce
-gösterilir. Müşteri "Okudum, izin veriyorum" demeden oturum açılmaz.
+gösterilir. Müşteri "Aydınlatma metnini okudum ve anladım" kutusunu işaretleyip
+"Kabul Et"e basmadan oturum açılmaz. "Kabul Et", bağlantıya verilen teknik izindir;
+kişisel verilerin işlenmesi açık rızaya dayanmaz.
 
 ## 1. Veri sorumlusu
 
@@ -16,7 +18,7 @@ Uzaktan destek oturumu süresince:
 
 - Ekranınızın görüntüsü (ekranda açık olan her şey, kişisel veriler dahil),
 - Destek personelinin fare ve klavye ile yaptığı işlemler,
-- Sizin onayınızla aktarılan dosyalar,
+- Sizin izninizle aktarılan dosyalar,
 - Oturum kaydı: bağlantı kimliği, IP adresi, oturum başlangıç/bitiş zamanı,
   bağlanan destek personelinin adı, aktarılan dosyaların adı ve boyutu.
 
@@ -30,6 +32,10 @@ Ekran görüntüsü ve ses **kaydedilmez**. Yalnızca oturum kaydı (yukarıdaki
 Talep ettiğiniz teknik destek hizmetini vermek, sorununuzu gidermek ve
 yapılan işlemlerin hesabını verebilmek (denetim kaydı).
 
+Hukuki sebep: destek oturumu için talep ettiğiniz hizmetin, yani sözleşmenin ifası
+(KVKK m.5/2-c); oturum kaydı için yapılan işlemin hesabını verebilmek ve güvenlik
+konusundaki meşru menfaatimiz (KVKK m.5/2-f).
+
 ## 4. Aktarım
 
 Bağlantı, SektoNova'nın Türkiye'deki kendi sunucusu üzerinden uçtan uca
@@ -38,7 +44,10 @@ paylaşılmaz; yasal zorunluluk halinde yetkili kamu kurumları saklıdır.
 
 ## 5. Saklama süresi
 
-Oturum kayıtları 1 yıl (365 gün) süreyle saklanır, sonra silinir.
+Oturum kayıtları 1 yıl (365 gün) süreyle saklanır, sonra kendiliğinden silinir.
+Gerekçe: bir oturumla ilgili şikâyet ya da uyuşmazlık genellikle sonraki aylarda
+ortaya çıkar; kayıt, destek personelinin ne zaman ve ne yaptığının kanıtıdır ve
+yetkisiz bağlantı denemelerinin incelenmesini sağlar.
 
 ## 6. Kontrol sizde
 
@@ -47,7 +56,7 @@ Oturum kayıtları 1 yıl (365 gün) süreyle saklanır, sonra silinir.
 - "Bağlantıyı kes" düğmesiyle oturumu istediğiniz an sonlandırabilirsiniz.
 - Program kasa bilgisayarınıza kurulur ve Windows açıldığında arka planda bekler; böylece
   destek istediğinizde hazırdır. Beklerken ekranınızı kimseye göstermez. Her bağlantı için
-  bu ekranda sizin onayınız gerekir; kalıcı şifreyle onaysız bağlantı yapılamaz.
+  bu ekranda sizin izniniz gerekir; kalıcı şifreyle izinsiz bağlantı yapılamaz.
 - Programın tanıtıcı numarası (Kimlik) destek talebinizi karşılayabilmemiz için Senkronom
   kaydınızda saklanır.
 - Programı istediğiniz zaman Windows "Uygulamalar" bölümünden kaldırabilirsiniz.
@@ -61,10 +70,11 @@ kişisel yazışmalar) kapatmanızı öneririz.
 haklarınız (bilgi talep etme, düzeltme, silme vb.) için [DOLDURULACAK – e-posta]
 adresine başvurabilirsiniz.
 
-## 8. Onay
+## 8. Bilgilendirme ve bağlantı izni
 
-☐ Bu metni okudum. SektoNova destek personelinin bu oturum süresince
-bilgisayarıma bağlanmasına ve yukarıdaki verilerin işlenmesine açık rızamla
-izin veriyorum.
+☐ Aydınlatma metnini okudum ve anladım.
 
-[İzin ver] [Reddet]
+[Kabul Et] [Reddet]
+
+"Kabul Et", SektoNova destek personelinin bu oturum süresince bilgisayarınıza
+bağlanmasına verdiğiniz teknik izindir; istediğiniz an bağlantıyı kesebilirsiniz.
